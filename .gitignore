@@ -29,6 +29,7 @@ out/
 bin/
 !**/src/main/**/bin/
 !**/src/test/**/bin/
+!/builder/bin/
 
 ### NetBeans ###
 /nbproject/private/
@@ -45,3 +46,11 @@ bin/
 
 ### Clanker ###
 .claude/
+
+### Python (builder/) ###
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+### Signing keys ###
+/signer/keys/

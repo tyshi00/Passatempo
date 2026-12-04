@@ -1,39 +1,47 @@
 package com.thelightphone.weather
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import kotlinx.datetime.LocalDate
+import com.thelightphone.weather.R
 import com.thelightphone.sdk.ui.designVerticalPxToSp
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.rememberKeyboardOptions
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightFullscreenModal
@@ -42,7 +50,6 @@ import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightScrollView
 import com.thelightphone.sdk.ui.LightText
-import com.thelightphone.sdk.ui.LightTextInputEditor
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTheme
 import com.thelightphone.sdk.ui.LightThemeController
@@ -66,8 +73,24 @@ class WeatherHomeScreen(sealedActivity: SealedLightActivity) :
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
         val state by viewModel.uiState.collectAsState()
-        val textFieldState = rememberTextFieldState("")
-        val keyboardOptionsFlow = rememberKeyboardOptions()
+        LaunchedEffect(Unit) {
+            viewModel.locationInputRequests.collect { request ->
+                editText(
+                    title = "Search Location",
+                    text = request.query,
+                    singleLine = true,
+                    submitIcon = LightIcons.SEARCH,
+                    showBackButton = request.canCancel,
+                ) { result ->
+                    when {
+                        result is LightTextEditResult.Submitted -> viewModel.submitLocation(result.text)
+                        request.canCancel -> viewModel.cancelLocationInput()
+                        // no location yet, so nothing to go back to
+                        else -> goBack()
+                    }
+                }
+            }
+        }
         LightTheme(colors = themeColors) {
             Box(
                 modifier = Modifier
@@ -75,17 +98,14 @@ class WeatherHomeScreen(sealedActivity: SealedLightActivity) :
                     .background(LightThemeTokens.colors.background),
             ) {
                 when (val mode = state.mode) {
-                    is WeatherScreenMode.LocationInput -> {
-                        LightTextInputEditor(
-                            title = "Search Location",
-                            editorKey = state.locationInputSession,
-                            keyboardOptionsFlow = keyboardOptionsFlow,
-                            state = textFieldState,
-                            onSubmit = viewModel::submitLocation,
-                            onBack = viewModel::cancelLocationInput,
-                            submitIcon = LightIcons.SEARCH,
-                            showBackButton = state.canCancelLocationInput,
-                            modifier = Modifier.fillMaxSize(),
+                    // the editor is open over this, so there's nothing to show
+                    is WeatherScreenMode.LocationInput -> Unit
+
+                    is WeatherScreenMode.LocationSearchResults -> {
+                        LocationSearchResultsContent(
+                            results = mode.results,
+                            onSelect = viewModel::selectLocationResult,
+                            onBack = viewModel::cancelLocationSearchResults,
                         )
                     }
 
@@ -95,11 +115,19 @@ class WeatherHomeScreen(sealedActivity: SealedLightActivity) :
                                 center = LightTopBarCenter.Text("Weather"),
                                 modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
                             )
-                            LightText(
-                                text = "Loading…",
-                                variant = LightTextVariant.Copy,
-                                modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LightText(
+                                    text = mode.message,
+                                    variant = LightTextVariant.Copy,
+                                    align = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
+                                )
+                            }
                         }
                     }
 
@@ -110,6 +138,13 @@ class WeatherHomeScreen(sealedActivity: SealedLightActivity) :
                             onBack = viewModel::closeSettings,
                             onChangeLocation = viewModel::openLocationFromSettings,
                             onToggleUnit = viewModel::toggleTemperatureUnit,
+                            onOpenAttribution = viewModel::openAttribution,
+                        )
+                    }
+
+                    is WeatherScreenMode.Attribution -> {
+                        AttributionContent(
+                            onBack = viewModel::closeAttribution,
                         )
                     }
 
@@ -118,6 +153,7 @@ class WeatherHomeScreen(sealedActivity: SealedLightActivity) :
                             locationName = mode.locationName,
                             days = mode.days,
                             temperatureUnit = state.temperatureUnit,
+                            onSelectDay = viewModel::showDay,
                             onGoToToday = viewModel::goToToday,
                             onOpenSettings = viewModel::openSettings,
                         )
@@ -167,6 +203,53 @@ class WeatherHomeScreen(sealedActivity: SealedLightActivity) :
 }
 
 @Composable
+private fun LocationSearchResultsContent(
+    results: List<GeocodingResult>,
+    onSelect: (GeocodingResult) -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LightTopBar(
+            leftButton = LightBarButton.LightIcon(
+                icon = LightIcons.BACK,
+                onClick = onBack,
+                contentDescription = "Back",
+            ),
+            center = LightTopBarCenter.Text("Search Results"),
+            modifier = Modifier.padding(bottom = 0.25f.gridUnitsAsDp()),
+        )
+
+        LightScrollView(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 1f.gridUnitsAsDp()),
+        ) {
+            results.forEach { result ->
+                val region = result.regionLabel()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .lightClickable(onClick = { onSelect(result) })
+                        .padding(bottom = 1f.gridUnitsAsDp()),
+                ) {
+                    LightText(
+                        text = result.name,
+                        variant = LightTextVariant.Copy,
+                    )
+                    if (region.isNotEmpty()) {
+                        LightText(
+                            text = region,
+                            variant = LightTextVariant.Detail,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun WeatherContent(
     day: DayForecast,
     isToday: Boolean,
@@ -182,6 +265,7 @@ private fun WeatherContent(
     showHourly: Boolean = true,
 ) {
     val sectionPadding = Modifier.padding(bottom = 1f.gridUnitsAsDp())
+    val swipeThresholdPx = with(LocalDensity.current) { 3f.gridUnitsAsDp().toPx() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -211,6 +295,22 @@ private fun WeatherContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .pointerInput(Unit) {
+                    var totalDrag = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDrag = 0f },
+                        onDragEnd = {
+                            when {
+                                totalDrag <= -swipeThresholdPx -> onNextDay()
+                                totalDrag >= swipeThresholdPx -> onPreviousDay()
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            totalDrag += dragAmount
+                            change.consume()
+                        },
+                    )
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 1f.gridUnitsAsDp()),
         ) {
@@ -355,6 +455,15 @@ private fun compactCopyStyle(): TextStyle {
 }
 
 @Composable
+private fun compactFineStyle(): TextStyle {
+    val base = LightThemeTokens.typography.fine
+    return base.copy(
+        fontSize = base.fontSize.value.designVerticalPxToSp(),
+        lineHeight = (base.fontSize.value * 1.2f).designVerticalPxToSp(),
+    )
+}
+
+@Composable
 private fun HeroTemperatureText(text: String) {
     val colors = LightThemeTokens.colors
     val base = LightThemeTokens.typography.title
@@ -386,7 +495,7 @@ private fun WeatherBoldLine(text: String) {
 
 @Composable
 private fun HourlyForecastContent(
-    date: String,
+    date: LocalDate,
     hours: List<HourlyForecast>,
     temperatureUnit: TemperatureUnit,
     onClose: () -> Unit,
@@ -438,6 +547,7 @@ private fun WeeklyForecastContent(
     locationName: String,
     days: List<WeeklyDay>,
     temperatureUnit: TemperatureUnit,
+    onSelectDay: (Int) -> Unit,
     onGoToToday: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -453,12 +563,19 @@ private fun WeeklyForecastContent(
                 .fillMaxWidth()
                 .padding(start = 1f.gridUnitsAsDp()),
         ) {
-            days.forEach { day ->
+            days.forEachIndexed { index, day ->
                 Column(
-                    modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .lightClickable(onClick = { onSelectDay(index) })
+                        .padding(bottom = 1f.gridUnitsAsDp()),
                 ) {
                     WeatherBoldLine(formatDailyTitle(day.date))
-                    WeatherLine(formatWeeklySummaryLine(day, temperatureUnit))
+                    WeatherLine(formatWeeklyHighLowLine(day, temperatureUnit))
+                    WeatherDetailLine(
+                        label = "Precipitation",
+                        value = formatWeeklyPrecipitationDetail(day, temperatureUnit),
+                    )
                     WeatherLine(day.weatherDescription)
                 }
             }
@@ -484,6 +601,7 @@ private fun SettingsContent(
     onBack: () -> Unit,
     onChangeLocation: () -> Unit,
     onToggleUnit: () -> Unit,
+    onOpenAttribution: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -497,6 +615,7 @@ private fun SettingsContent(
 
         Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 1f.gridUnitsAsDp()),
         ) {
@@ -509,6 +628,75 @@ private fun SettingsContent(
                 label = "Location",
                 value = shortLocationName(locationName),
                 onClick = onChangeLocation,
+            )
+        }
+
+        AttributionFooter(onClick = onOpenAttribution)
+    }
+}
+
+@Composable
+private fun AttributionFooter(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4f.gridUnitsAsDp())
+            .lightClickable(onClick = onClick)
+            .padding(horizontal = 1f.gridUnitsAsDp()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = buildAnnotatedString {
+                append("Weather data provided by ")
+                withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
+                    append("Open-Meteo")
+                }
+                append(".")
+            },
+            style = compactFineStyle(),
+            color = LightThemeTokens.colors.content,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun AttributionContent(
+    onBack: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LightTopBar(
+            leftButton = LightBarButton.LightIcon(
+                icon = LightIcons.BACK,
+                onClick = onBack,
+            ),
+            center = LightTopBarCenter.Text("Open-Meteo"),
+            modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 2f.gridUnitsAsDp()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.openmeteo),
+                contentDescription = "Open-Meteo QR code",
+                modifier = Modifier
+                    .padding(top = 2f.gridUnitsAsDp())
+                    .size(12f.gridUnitsAsDp()),
+            )
+            Text(
+                text = "Open-Meteo is an open-source weather API\n\n" +
+                    "Scan the QR code or visit:\n" +
+                    "https://open-meteo.com to learn more.",
+                style = compactFineStyle(),
+                color = LightThemeTokens.colors.content,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 2f.gridUnitsAsDp()),
             )
         }
     }
@@ -529,7 +717,6 @@ private fun SelectSettingRow(
         LightText(
             text = label,
             variant = LightTextVariant.Detail,
-            lighten = true,
         )
         LightText(
             text = value,

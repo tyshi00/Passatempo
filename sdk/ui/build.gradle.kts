@@ -12,8 +12,13 @@ android {
     namespace = "com.thelightphone.sdk.ui"
     compileSdk = rootProject.ext["compileSdk"] as Int
 
+    publishing {
+        singleVariant("release") {}
+    }
+
     defaultConfig {
         minSdk = rootProject.ext["minSdk"] as Int
+        consumerProguardFiles("consumer-rules.pro")
     }
 
     compileOptions {
@@ -42,6 +47,7 @@ afterEvaluate {
 }
 
 dependencies {
+    api(libs.light.keyboard)
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -60,4 +66,5 @@ dependencies {
     api(libs.compose.runtime)
     debugApi(libs.compose.ui.tooling)
     api(libs.compose.ui.tooling.preview)
+    testImplementation(libs.kotlin.test)
 }
